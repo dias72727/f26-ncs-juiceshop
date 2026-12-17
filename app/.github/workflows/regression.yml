@@ -1,0 +1,121 @@
+name: Security Regression Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    defaults:
+      run:
+        working-directory: app
+
+    steps:
+      # Environment setup
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup npm
+        run: npm install -g npm@11
+
+      - name: Check environment
+        run: |
+          node -v
+          npm -v
+
+      - name: Install dependencies and build
+        id: install
+        timeout-minutes: 15
+        run: npm ci
+
+      # DOM XSS - Component tests
+
+      - name: DOM XSS - Component tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 5
+        working-directory: app/frontend
+        run: |
+          npx ng test \
+            --include="src/app/search-result/search-result.component.spec.ts" \
+            --watch=false
+
+      # Admin Login - API tests
+
+      - name: Admin Login - API tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 3
+        run: npx tsx --test --test-force-exit test/api/login.test.ts
+
+      # View Basket - API tests
+
+      - name: View Basket - API tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 3
+        run: npx tsx --test --test-force-exit test/api/basket.test.ts
+
+      # Start Juice Shop
+
+      - name: Start Juice Shop
+        id: server
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 3
+        run: |
+          npm start > server.log 2>&1 &
+          npx --yes wait-on http-get://localhost:3000 --timeout 120000
+
+      # DOM XSS - E2E tests
+
+      - name: DOM XSS - E2E tests
+        if: ${{ !cancelled() && steps.server.outcome == 'success' }}
+        timeout-minutes: 5
+        run: npx cypress run --spec "test/cypress/e2e/search.spec.ts"
+
+      # Admin Login - E2E tests
+
+      - name: Admin Login - E2E tests
+        if: ${{ !cancelled() && steps.server.outcome == 'success' }}
+        timeout-minutes: 5
+        run: npx cypress run --spec "test/cypress/e2e/login.spec.ts"
+
+      # View Basket - E2E tests
+
+      - name: View Basket - E2E tests
+        if: ${{ !cancelled() && steps.server.outcome == 'success' }}
+        timeout-minutes: 5
+        run: npx cypress run --spec "test/cypress/e2e/basket.spec.ts"
+
+      # Debug information
+
+      - name: Print server logs
+        if: ${{ always() }}
+        run: |
+          if [ -f server.log ]; then
+            cat server.log
+          fi
+
+      # Save artifacts
+
+      - name: Upload test artifacts
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: regression-test-results
+          path: |
+            app/server.log
+            app/**/screenshots/**
+            app/**/videos/**
+          if-no-files-found: warn
+          retention-days: 14
