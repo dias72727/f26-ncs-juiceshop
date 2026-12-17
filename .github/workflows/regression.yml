@@ -1,0 +1,76 @@
+name: Security Regression Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  regression-tests:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: app
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build application
+        run: npm run build
+
+      # DOM XSS
+      - name: DOM XSS - Component tests
+        working-directory: app/frontend
+        run: >
+          npx ng test
+          --include="src/app/search-result/search-result.component.spec.ts"
+          --watch=false
+
+      # Admin Login
+      - name: Admin Login - API tests
+        if: ${{ !cancelled() }}
+        run: npx tsx --test test/api/login.test.ts
+
+      # View Basket
+      - name: View Basket - API tests
+        if: ${{ !cancelled() }}
+        run: npx tsx --test test/api/basket.test.ts
+
+      # Start application
+      - name: Start Juice Shop
+        if: ${{ !cancelled() }}
+        run: |
+          npm start > server.log 2>&1 &
+          npx wait-on http://localhost:3000 --timeout 120000
+
+      # Cypress tests
+      - name: DOM XSS - E2E tests
+        if: ${{ !cancelled() }}
+        run: npx cypress run --spec "test/cypress/e2e/search.spec.ts"
+
+      - name: Admin Login - E2E tests
+        if: ${{ !cancelled() }}
+        run: npx cypress run --spec "test/cypress/e2e/login.spec.ts"
+
+      - name: View Basket - E2E tests
+        if: ${{ !cancelled() }}
+        run: npx cypress run --spec "test/cypress/e2e/basket.spec.ts"
+
+      - name: Upload test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: regression-test-results
+          path: |
+            app/server.log
+            app/**/screenshots/**
+            app/**/videos/**
