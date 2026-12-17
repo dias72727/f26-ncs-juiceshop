@@ -41,15 +41,50 @@ describe('/#/basket', () => {
     })
 
     describe('challenge "basketAccessChallenge"', () => {
-      it('should access basket with id from session storage instead of the one associated to logged-in user', () => {
-        cy.window().then(() => {
-          window.sessionStorage.bid = 3
+      it('should return the signed-in user basket', () => {
+        cy.window().then((win) => {
+          const token = win.localStorage.getItem('token')
+          const bid = win.sessionStorage.getItem('bid')
+          cy.request({
+            url: `/rest/basket/${bid}`,
+            headers: { Authorization: `Bearer ${token}` }
+          }).then((response) => {
+            expect(response.status).to.eq(200)
+            expect(response.body.data.id).to.eq(Number(bid))
+            expect(response.body.data.Products).to.be.an('array')
+          })
         })
+      })
 
-        cy.visit('/#/basket')
+      it('should deny another user basket and a missing basket without returning basket data', () => {
+        cy.window().then((win) => {
+          const token = win.localStorage.getItem('token')
+          const bid = Number(win.sessionStorage.getItem('bid'))
+          const foreignId = bid === 3 ? 1 : 3
+          cy.request({
+            url: `/rest/basket/${foreignId}`,
+            headers: { Authorization: `Bearer ${token}` },
+            failOnStatusCode: false
+          }).then((response) => {
+            expect(response.status).to.eq(404)
+            expect(response.body.data).to.eq(undefined)
+          })
+          cy.request({
+            url: '/rest/basket/4711',
+            headers: { Authorization: `Bearer ${token}` },
+            failOnStatusCode: false
+          }).then((response) => {
+            expect(response.status).to.eq(404)
+            expect(response.body.data).to.eq(undefined)
+          })
+        })
+      })
 
-        // TODO Verify functionally that it's not the basket of the admin
-        cy.expectChallengeSolved({ challenge: 'View Basket' })
+      it('should reject a basket read without a session', () => {
+        cy.request({
+          url: '/rest/basket/1',
+          failOnStatusCode: false
+        }).its('status').should('eq', 401)
       })
     })
 

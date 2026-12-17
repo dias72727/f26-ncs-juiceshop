@@ -215,9 +215,38 @@ describe('SearchResultComponent', () => {
         expect(component.dataSource.filter).toEqual('product search')
     })
 
-    it('should pass the search query as trusted HTML', () => {
-        activatedRoute.setQueryParameter('<script>scripttag</script>')
+    it('should render the search query as literal text with no child elements', () => {
+        activatedRoute.setQueryParameter('<b>Apple & Orange</b>')
         component.filterTable()
-        expect(sanitizer.bypassSecurityTrustHtml).toHaveBeenCalledWith('<script>scripttag</script>')
+        fixture.detectChanges()
+        const heading: HTMLElement = fixture.nativeElement.querySelector('#searchValue')
+        expect(component.searchValue).toBe('<b>Apple & Orange</b>')
+        expect(heading.textContent).toBe('<b>Apple & Orange</b>')
+        expect(heading.children.length).toBe(0)
+        expect(sanitizer.bypassSecurityTrustHtml).not.toHaveBeenCalled()
+    })
+
+    it('should render a normal search term as text', () => {
+        activatedRoute.setQueryParameter('  Apple Juice  ')
+        component.filterTable()
+        fixture.detectChanges()
+        const heading: HTMLElement = fixture.nativeElement.querySelector('#searchValue')
+        expect(component.searchValue).toBe('Apple Juice')
+        expect(heading.textContent).toBe('Apple Juice')
+        expect(heading.children.length).toBe(0)
+    })
+
+    it('should clear the search heading when the query is removed', () => {
+        activatedRoute.setQueryParameter('Apple')
+        component.filterTable()
+        fixture.detectChanges()
+        expect(fixture.nativeElement.querySelector('#searchValue')).not.toBeNull()
+
+        activatedRoute.setQueryParameter('')
+        component.filterTable()
+        fixture.detectChanges()
+        expect(component.searchValue).toBeUndefined()
+        expect(component.dataSource.filter).toBe('')
+        expect(fixture.nativeElement.querySelector('#searchValue')).toBeNull()
     })
 })

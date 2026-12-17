@@ -4,6 +4,23 @@ describe('/#/search', () => {
   beforeEach(() => {
     cy.visit('/#/search')
   })
+
+  describe('search query text', () => {
+    it('renders the query as literal text and restores every product when cleared', () => {
+      cy.get('#searchQuery').click()
+      cy.get('app-mat-search-bar input')
+        .type('<b>Apple & Orange</b>')
+        .type('{enter}')
+      cy.get('#searchValue').should(($span) => {
+        expect($span.text()).to.equal('<b>Apple & Orange</b>')
+        expect($span.children()).to.have.length(0)
+      })
+      cy.get('app-mat-search-bar input').clear().type('{enter}')
+      cy.get('#searchValue').should('not.exist')
+      cy.get('app-product').its('length').should('be.greaterThan', 0)
+    })
+  })
+
   describe('challenge "localXss"', () => {
     // Cypress alert bug
     xit('search query should be susceptible to reflected XSS attacks', () => {

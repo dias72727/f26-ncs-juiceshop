@@ -13,6 +13,7 @@ import * as security from '../../lib/insecurity'
 
 let app: Express
 let authHeader: { Authorization: string, 'content-type': string }
+let ownerBid: number
 
 const validCoupon = security.generateCoupon(15)
 const outdatedCoupon = security.generateCoupon(20, new Date(2001, 0, 1))
@@ -23,10 +24,11 @@ before(
     const result = await createTestApp()
     app = result.app
 
-    const { token } = await login(app, {
+    const { token, bid } = await login(app, {
       email: 'jim@juice-sh.op',
       password: 'ncc-1701'
     })
+    ownerBid = bid
     authHeader = {
       Authorization: 'Bearer ' + token,
       'content-type': 'application/json'
@@ -41,19 +43,42 @@ void describe('/rest/basket/:id', () => {
     assert.equal(res.status, 401)
   })
 
-  void it('GET empty basket when requesting non-existing basket id', async () => {
+  void it('GET non-existing basket id returns 404 without basket data', async () => {
     const res = await request(app).get('/rest/basket/4711').set(authHeader)
-    assert.equal(res.status, 200)
-    assert.ok(res.headers['content-type']?.includes('application/json'))
-    assert.ok(res.body.data === null || (typeof res.body.data === 'object' && Object.keys(res.body.data).length === 0))
+    assert.equal(res.status, 404)
+    assert.equal(res.body.data, undefined)
   })
 
-  void it('GET existing basket with contained products by id', async () => {
-    const res = await request(app).get('/rest/basket/1').set(authHeader)
+  void it('GET the owner basket with contained products', async () => {
+    const res = await request(app).get('/rest/basket/' + ownerBid).set(authHeader)
     assert.equal(res.status, 200)
     assert.ok(res.headers['content-type']?.includes('application/json'))
-    assert.equal(res.body.data.id, 1)
-    assert.equal(res.body.data.Products.length, 3)
+    assert.equal(res.body.data.id, ownerBid)
+    assert.ok(Array.isArray(res.body.data.Products))
+    assert.ok(res.body.data.Products.length > 0)
+  })
+
+  void it('GET an empty basket owned by the caller', async () => {
+    await request(app)
+      .post('/api/Users')
+      .set({ 'content-type': 'application/json' })
+      .send({
+        email: 'empty-basket@kasper.le',
+        password: 'emptybasket'
+      })
+      .expect(201)
+
+    const { token, bid } = await login(app, {
+      email: 'empty-basket@kasper.le',
+      password: 'emptybasket'
+    })
+    const res = await request(app)
+      .get('/rest/basket/' + bid)
+      .set({ Authorization: 'Bearer ' + token, 'content-type': 'application/json' })
+    assert.equal(res.status, 200)
+    assert.equal(res.body.data.id, bid)
+    assert.ok(Array.isArray(res.body.data.Products))
+    assert.equal(res.body.data.Products.length, 0)
   })
 
   void it.skip('GET basket should accept forged JWTs', async () => {
@@ -104,17 +129,18 @@ void describe('/api/Baskets/:id', () => {
 })
 
 void describe('/rest/basket/:id', () => {
-  void it('GET existing basket of another user', async () => {
-    const { token } = await login(app, {
+  void it('GET existing basket of another user returns 404 without basket data', async () => {
+    const { token, bid } = await login(app, {
       email: 'bjoern.kimminich@gmail.com',
       password: 'bW9jLmxpYW1nQGhjaW5pbW1pay5ucmVvamI='
     })
+    const foreignId = bid === ownerBid ? ownerBid + 1 : ownerBid
     const res = await request(app)
-      .get('/rest/basket/2')
+      .get('/rest/basket/' + foreignId)
       .set({ Authorization: 'Bearer ' + token })
-    assert.equal(res.status, 200)
-    assert.ok(res.headers['content-type']?.includes('application/json'))
-    assert.equal(res.body.data.id, 2)
+    assert.equal(res.status, 404)
+    assert.equal(res.body.data, undefined)
+    assert.equal(res.body.Products, undefined)
   })
 })
 
